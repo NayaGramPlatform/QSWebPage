@@ -359,3 +359,63 @@ test('Railway config enforces single BOT_MODE, strict CORS allowlist & exposes a
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Rich table formatter escapes HTML safely; Supervisors submit drafts only while Owners publish directly', async () => {
+  const { buildRichPostHtml } = await import('../src/postFormatter.js');
+  const html = buildRichPostHtml({
+    title: 'Test <script> & Title',
+    headers: ['Col1', 'Col2'],
+    rows: [['<img src=x>', 'OK']],
+    quote: 'Quote & "safe"',
+  });
+  assert.equal(html.includes('<script>'), false);
+  assert.equal(html.includes('&lt;script&gt;'), true);
+  assert.equal(html.includes('<pre>'), true);
+  assert.equal(html.includes('<blockquote expandable>'), true);
+
+  const { config, tmpDir } = makeTempConfig();
+  const fakeClient = createFakeTelegramClient();
+  const { server } = createQalbeServer({ config, client: fakeClient });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // Public tables endpoint
+    const tr = await fetch(`${baseUrl}/api/public/tables`);
+    assert.equal(tr.status, 200);
+    const tj = await tr.json();
+    assert.ok(tj.tables.length >= 4 && tj.reminders.length >= 4);
+
+    const supInit = signTelegramInitData({ id: Number(FAKE_SUPERVISOR_1), first_name: 'Sup' }, FAKE_TOKEN);
+    const own2Init = signTelegramInitData({ id: Number(FAKE_SECONDARY_OWNER), first_name: 'Owner2' }, FAKE_TOKEN);
+
+    // Supervisor can submit draft -> 201
+    const dRes = await fetch(`${baseUrl}/api/admin/drafts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': supInit },
+      body: JSON.stringify({ title: 'Draft Post', body: 'Hello', headers: ['A', 'B'], rows: [['1', '2']] }),
+    });
+    assert.equal(dRes.status, 201);
+    const draft = (await dRes.json()).draft;
+
+    // Supervisor CANNOT publish directly -> 403 OWNER_ONLY
+    const badPub = await fetch(`${baseUrl}/api/admin/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': supInit },
+      body: JSON.stringify({ title: 'Attempt', body: 'Unauthorized' }),
+    });
+    assert.equal(badPub.status, 403);
+
+    // Secondary Owner CAN publish draft directly -> 200
+    const okPub = await fetch(`${baseUrl}/api/admin/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': own2Init },
+      body: JSON.stringify({ title: draft.title, body: draft.body, headers: draft.headers, rows: draft.rows, draftId: draft.id }),
+    });
+    assert.equal(okPub.status, 200);
+    assert.ok(fakeClient.sent.some((m) => m.extra?.parse_mode === 'HTML' && m.text.includes('<pre>')));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

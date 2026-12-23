@@ -91,6 +91,8 @@ const state = {
   session: null, // populated ONLY by backend /api/auth/session
   adminOverview: null,
   adminAudit: [],
+  adminDrafts: [],
+  adminNotice: '',
   adminError: '',
   clockTimer: null,
 };
@@ -1200,7 +1202,81 @@ function renderAdmin() {
       : el('p', { class: 'card-sub', text: 'কোনো অডিট এন্ট্রি নেই।' }),
   ]);
 
-  return [headerCard, flagCard, auditCard];
+
+  const pTitle = el('input', { class: 'field-input', placeholder: 'পোস্টের শিরোনাম (যেমন: 🌙 আজকের রিমাইন্ডার)' });
+  const pHeaders = el('input', { class: 'field-input', placeholder: 'টেবিল হেডার (ঐচ্ছিক, | দিয়ে আলাদা: ওয়াক্ত | সময় | আমল)' });
+  const pRows = el('textarea', { class: 'field-textarea', placeholder: 'টেবিল সারি (ঐচ্ছিক, প্রতি লাইনে ১টি সারি | দিয়ে):\nফজর | ৫:৩০ | আয়াতুল কুরসি\nযোহর | ১:০৫ | ৪+৪+২ রাকাত' });
+  const pBody = el('textarea', { class: 'field-textarea', placeholder: 'মূল বার্তা বা বিস্তারিত লেখা...' });
+  const pQuote = el('input', { class: 'field-input', placeholder: 'হাদিস/কুরআনের উদ্ধৃতি (ঐচ্ছিক, expandable quote হবে)' });
+
+  const parseTable = () => {
+    const headers = pHeaders.value.trim() ? pHeaders.value.split('|').map((x) => x.trim()).filter(Boolean).slice(0, 4) : [];
+    const rows = pRows.value.trim()
+      ? pRows.value.split('\n').map((ln) => ln.trim()).filter(Boolean).slice(0, 15).map((ln) => ln.split('|').map((c) => c.trim()))
+      : [];
+    return { headers, rows };
+  };
+
+  const composerCard = el('section', { class: 'card' }, [
+    el('div', { class: 'card-header' }, [
+      el('h3', { class: 'card-title', text: isOwner ? '📢 সরাসরি চ্যানেল পোস্ট ও টেবিল কম্পোজার' : '📝 ড্রাফট পোস্ট জমা দিন' }),
+      el('span', { class: `badge-tag ${isOwner ? 'emerald' : 'amber'}`, text: ov?.channelTarget || '@QalbeSalimOfficial' }),
+    ]),
+    state.adminNotice ? el('div', { class: 'quote-box', text: state.adminNotice }) : null,
+    pTitle, pHeaders, pRows, pBody, pQuote,
+    el('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
+      isOwner
+        ? el('button', {
+            class: 'btn btn-primary', type: 'button', text: '📢 চ্যানেলে সরাসরি পোস্ট করুন',
+            onclick: async () => {
+              const { headers, rows } = parseTable();
+              await publishAdminPost({ title: pTitle.value, body: pBody.value, quote: pQuote.value, headers, rows, previewOnly: false });
+            },
+          })
+        : null,
+      isOwner
+        ? el('button', {
+            class: 'btn btn-soft', type: 'button', text: '👁 আমার চ্যাটে প্রিভিউ পাঠান',
+            onclick: async () => {
+              const { headers, rows } = parseTable();
+              await publishAdminPost({ title: pTitle.value, body: pBody.value, quote: pQuote.value, headers, rows, previewOnly: true });
+            },
+          })
+        : null,
+      el('button', {
+        class: 'btn btn-soft', type: 'button', text: '📝 ড্রাফট হিসেবে সংরক্ষণ করুন',
+        onclick: async () => {
+          const { headers, rows } = parseTable();
+          await submitAdminDraft({ title: pTitle.value, body: pBody.value, quote: pQuote.value, headers, rows });
+        },
+      }),
+    ]),
+  ]);
+
+  const draftsCard = el('section', { class: 'card' }, [
+    el('div', { class: 'card-header' }, [
+      el('h3', { class: 'card-title', text: 'ড্রাফট তালিকা' }),
+      el('span', { class: 'badge-tag', text: `${toBn((state.adminDrafts || []).length)}টি` }),
+    ]),
+    state.adminDrafts && state.adminDrafts.length
+      ? el('div', { class: 'stack-list' }, state.adminDrafts.map((d) =>
+          el('div', { class: 'audit-row' }, [
+            el('div', { style: 'display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap' }, [
+              el('strong', { text: `${d.title || 'Draft'} (${d.status})` }),
+              isOwner && d.status === 'pending'
+                ? el('button', {
+                    class: 'btn btn-primary', style: 'padding:5px 11px;font-size:0.78rem', type: 'button', text: 'চ্যানেলে প্রকাশ',
+                    onclick: () => publishAdminPost({ title: d.title, body: d.body, quote: d.quote, headers: d.headers || [], rows: d.rows || [], previewOnly: false, draftId: d.id }),
+                  })
+                : null,
+            ]),
+            el('div', { class: 'card-sub', text: `${d.authorRole} · ${(d.body || '').slice(0, 110)}` }),
+          ]),
+        ))
+      : el('p', { class: 'card-sub', text: 'কোনো ড্রাফট নেই।' }),
+  ]);
+
+  return [headerCard, composerCard, draftsCard, flagCard, auditCard];
 }
 
 function renderCurrentTab() {
@@ -1304,15 +1380,20 @@ async function refreshAdminData() {
   if (!headers || !state.session) return;
   state.adminError = '';
   try {
-    const [ovRes, audRes] = await Promise.all([
+    const [ovRes, audRes, drfRes] = await Promise.all([
       fetch(apiUrl('/api/admin/overview'), { headers }),
       fetch(apiUrl('/api/admin/audit?limit=25'), { headers }),
+      fetch(apiUrl('/api/admin/drafts'), { headers }),
     ]);
     if (ovRes.ok) state.adminOverview = await ovRes.json();
     else state.adminError = 'অ্যাডমিন ওভারভিউ অনুমতি প্রত্যাখ্যাত হয়েছে।';
     if (audRes.ok) {
       const aj = await audRes.json();
       state.adminAudit = Array.isArray(aj.entries) ? aj.entries : [];
+    }
+    if (drfRes.ok) {
+      const dj = await drfRes.json();
+      state.adminDrafts = Array.isArray(dj.drafts) ? dj.drafts : [];
     }
   } catch {
     state.adminError = 'Backend সার্ভারে সংযোগ করা যায়নি।';
@@ -1337,6 +1418,55 @@ async function toggleMaintenance(enabled) {
     await refreshAdminData();
   } catch {
     state.adminError = 'অনুরোধ সম্পন্ন করা যায়নি।';
+    renderCurrentTab();
+  }
+}
+
+
+async function publishAdminPost(payload) {
+  const headers = getInitDataHeader();
+  if (!headers) return;
+  state.adminError = '';
+  state.adminNotice = '';
+  try {
+    const res = await fetch(apiUrl('/api/admin/publish'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(payload),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      state.adminError = j.error === 'OWNER_ONLY'
+        ? 'চ্যানেলে সরাসরি পোস্ট কেবল Owner করতে পারবেন।'
+        : 'পোস্ট করা যায়নি। নিশ্চিত করুন বটটি চ্যানেলে Admin হিসেবে যুক্ত আছে।';
+    } else {
+      state.adminNotice = payload.previewOnly
+        ? '✅ প্রিভিউ আপনার Telegram চ্যাটে পাঠানো হয়েছে!'
+        : `✅ পোস্ট সফলভাবে ${j.target || 'চ্যানেলে'} প্রকাশিত হয়েছে!`;
+    }
+    await refreshAdminData();
+  } catch {
+    state.adminError = 'Backend সার্ভারে সংযোগ করা যায়নি।';
+    renderCurrentTab();
+  }
+}
+
+async function submitAdminDraft(payload) {
+  const headers = getInitDataHeader();
+  if (!headers) return;
+  state.adminError = '';
+  state.adminNotice = '';
+  try {
+    const res = await fetch(apiUrl('/api/admin/drafts'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) state.adminError = 'ড্রাফট জমা দেওয়া যায়নি (শিরোনাম বা লেখা দিন)।';
+    else state.adminNotice = '✅ ড্রাফট সংরক্ষিত হয়েছে! Owner অনুমোদনের পর প্রকাশ করতে পারবেন।';
+    await refreshAdminData();
+  } catch {
+    state.adminError = 'Backend সার্ভারে সংযোগ ব্যর্থ হয়েছে।';
     renderCurrentTab();
   }
 }
@@ -1429,6 +1559,14 @@ async function init() {
   wireEvents();
   try {
     state.data = await loadCorpus();
+    try {
+      const tr = await fetch(apiUrl('/api/public/tables'));
+      if (tr.ok) {
+        const tj = await tr.json();
+        state.data.islamicTables = tj.tables || [];
+        state.data.dailyReminders = tj.reminders || [];
+      }
+    } catch { /* fallback if backend offline */ }
     renderCurrentTab();
     await verifySessionWithBackend();
   } catch {

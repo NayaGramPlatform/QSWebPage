@@ -28,6 +28,9 @@ export const PERMISSIONS = Object.freeze({
   MANAGE_SUPERVISORS: 'manage_supervisors',
   SEND_BROADCAST: 'send_broadcast',
   SYNC_BOT_CONFIG: 'sync_bot_config',
+  SUBMIT_DRAFT: 'submit_draft',
+  APPROVE_DRAFT: 'approve_draft',
+  PUBLISH_CHANNEL: 'publish_channel',
 });
 
 const OWNER_PERMS = Object.freeze([
@@ -41,6 +44,9 @@ const OWNER_PERMS = Object.freeze([
   PERMISSIONS.MANAGE_SUPERVISORS,
   PERMISSIONS.SEND_BROADCAST,
   PERMISSIONS.SYNC_BOT_CONFIG,
+  PERMISSIONS.SUBMIT_DRAFT,
+  PERMISSIONS.APPROVE_DRAFT,
+  PERMISSIONS.PUBLISH_CHANNEL,
 ]);
 
 const ROLE_PERMISSION_MAP = Object.freeze({
@@ -51,6 +57,7 @@ const ROLE_PERMISSION_MAP = Object.freeze({
     PERMISSIONS.VIEW_STATS,
     PERMISSIONS.MANAGE_FLAGS,
     PERMISSIONS.VIEW_SUPERVISOR_AUDIT,
+    PERMISSIONS.SUBMIT_DRAFT,
   ]),
   [ROLES.USER]: new Set(),
 });

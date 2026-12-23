@@ -13,6 +13,7 @@ import {
   roleDisplayName,
   canAttemptOwnerPromotion,
 } from './rbac.js';
+import { DAILY_REMINDERS, ISLAMIC_TABLES, buildRichPostHtml } from './postFormatter.js';
 
 const MAX_CHUNK = 3750;
 
@@ -83,6 +84,10 @@ function mainKeyboard(webAppUrl, extraRow = null) {
     { text: '🌅 আখিরাত ও খুতবা', callback_data: 'pub:akhirah', style: 'primary' },
     { text: '🛡️ নীতিমালা', callback_data: 'pub:policies', style: 'success' },
   ]);
+  rows.push([
+    { text: '📋 ইসলামী টেবিল', callback_data: 'pub:table', style: 'success' },
+    { text: '⏰ রিমাইন্ডার পোস্ট', callback_data: 'pub:reminder', style: 'primary' },
+  ]);
   return { inline_keyboard: rows };
 }
 
@@ -97,6 +102,10 @@ function adminKeyboard(role) {
     rows.push([
       { text: '👥 Owner স্ট্যাটাস', callback_data: 'admin:owners', style: 'success' },
       { text: '🛠 মেইনটেন্যান্স ON/OFF', callback_data: 'admin:toggle_maintenance', style: 'danger' },
+    ]);
+    rows.push([
+      { text: '📢 চ্যানেলে রিমাইন্ডার পোস্ট', callback_data: 'admin:publish_reminder', style: 'success' },
+      { text: '📝 পেন্ডিং ড্রাফট', callback_data: 'admin:drafts', style: 'primary' },
     ]);
   }
   return { inline_keyboard: rows };
@@ -115,11 +124,11 @@ function dayIndex(len) {
 }
 
 export function createBotDispatcher({ config, store, audit, state, client }) {
-  async function sendRich(chatId, text, replyMarkup) {
+  async function sendRich(chatId, text, replyMarkup, parseMode = '') {
     const chunks = splitLongText(text);
     for (let i = 0; i < chunks.length; i++) {
       const isLast = i === chunks.length - 1;
-      await client.sendMessage(chatId, chunks[i], isLast && replyMarkup ? { reply_markup: replyMarkup } : {});
+      await client.sendMessage(chatId, chunks[i], { ...(parseMode ? { parse_mode: parseMode } : {}), ...(isLast && replyMarkup ? { reply_markup: replyMarkup } : {}) });
     }
   }
 
@@ -321,6 +330,33 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
       return { text: 'আখিরাত কনটেন্ট এখন উপলব্ধ নয়।', extraRow: null };
     }
 
+
+    if (kind === 'table') {
+      const idx = pickIdx(ISLAMIC_TABLES);
+      const t = ISLAMIC_TABLES[idx];
+      return {
+        html: true,
+        text: buildRichPostHtml(t),
+        extraRow: [
+          { text: 'পরবর্তী টেবিল →', callback_data: `pub:table_next:${(idx + 1) % ISLAMIC_TABLES.length}`, style: 'primary' },
+          { text: '⏰ রিমাইন্ডার', callback_data: 'pub:reminder', style: 'success' },
+        ],
+      };
+    }
+
+    if (kind === 'reminder') {
+      const idx = pickIdx(DAILY_REMINDERS);
+      const r = DAILY_REMINDERS[idx];
+      return {
+        html: true,
+        text: buildRichPostHtml({ title: r.title, subtitle: r.slot, headers: r.headers, rows: r.rows, quote: r.quote, footer: r.footer }),
+        extraRow: [
+          { text: 'পরবর্তী রিমাইন্ডার →', callback_data: `pub:reminder_next:${(idx + 1) % DAILY_REMINDERS.length}`, style: 'success' },
+          { text: '📋 টেবিল', callback_data: 'pub:table', style: 'primary' },
+        ],
+      };
+    }
+
     if (kind === 'policies') {
       return { text: policiesText(), extraRow: null };
     }
@@ -383,10 +419,10 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
         return { handled: true, command: cmd, role };
       }
 
-      if (['/quran', '/hadith', '/dua', '/asma', '/story', '/article', '/akhirah', '/policies'].includes(cmd)) {
+      if (['/quran', '/hadith', '/dua', '/asma', '/story', '/article', '/akhirah', '/table', '/reminder', '/policies'].includes(cmd)) {
         const key = cmd.slice(1);
         const payload = buildDailyPayload(key);
-        await sendRich(chatId, payload.text, mainKeyboard(config.webAppUrl, payload.extraRow));
+        await sendRich(chatId, payload.text, mainKeyboard(config.webAppUrl, payload.extraRow), payload.html ? 'HTML' : '');
         return { handled: true, command: cmd, role };
       }
 
@@ -403,6 +439,8 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
             '/story — সম্পূর্ণ বিস্তারিত ইসলামী গল্প',
             '/article — দীর্ঘ জ্ঞানভান্ডার প্রবন্ধ',
             '/akhirah — আখিরাত খুতবা ও স্মরণ',
+            '/table — নামাজ, রমজান ও যাকাত টেবিল',
+            '/reminder — আজকের আমল রিমাইন্ডার',
             '/policies — নীতিমালা ও গোপনীয়তা',
             '',
             '(অ্যাডমিন কমান্ড শুধু অনুমোদিত Owner ও Supervisor-দের জন্য।)',
@@ -503,6 +541,57 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
         return { handled: true, command: cmd, role };
       }
 
+
+      if (cmd === '/draft') {
+        if (!hasPermission(role, PERMISSIONS.SUBMIT_DRAFT)) {
+          audit.record({ actorId: fromId, actorRole: role, action: 'submit_draft', source: 'bot_command', outcome: 'DENIED' });
+          await client.sendMessage(chatId, '⛔ ড্রাফট জমা দেওয়ার অনুমতি কেবল Owner ও Supervisor-দের জন্য।');
+          return { handled: true, command: cmd, role, denied: true };
+        }
+        const draftBody = String(msg.text || '').replace(/^\S+\s*/, '').trim().slice(0, 2000);
+        if (!draftBody) {
+          await client.sendMessage(chatId, 'ব্যবহারবিধি: /draft আপনার পোস্টের লেখা লিখুন');
+          return { handled: true, command: cmd, role };
+        }
+        const drafts = Array.isArray(state.drafts) ? state.drafts : (state.drafts = []);
+        const draft = { id: `drf_${Date.now()}`, createdAt: new Date().toISOString(), authorRole: role, title: 'Bot Draft', body: draftBody, headers: [], rows: [], quote: '', status: 'pending' };
+        drafts.push(draft);
+        audit.record({ actorId: fromId, actorRole: role, action: 'submit_draft', source: 'bot_command', outcome: 'ALLOWED', target: draft.id });
+        await client.sendMessage(chatId, `✅ ড্রাফট সংরক্ষিত হয়েছে (ID: ${draft.id})। Owner অনুমোদনের পর চ্যানেলে প্রকাশিত হবে।`);
+        return { handled: true, command: cmd, role };
+      }
+
+      if (cmd === '/post') {
+        if (!hasPermission(role, PERMISSIONS.PUBLISH_CHANNEL)) {
+          audit.record({ actorId: fromId, actorRole: role, action: 'publish_channel', source: 'bot_command', outcome: 'DENIED' });
+          await client.sendMessage(chatId, '⛔ চ্যানেলে সরাসরি পোস্ট কেবল Primary বা Secondary Owner করতে পারবেন।');
+          return { handled: true, command: cmd, role, denied: true };
+        }
+        const postBody = String(msg.text || '').replace(/^\S+\s*/, '').trim().slice(0, 3200);
+        if (!postBody) {
+          await client.sendMessage(chatId, 'ব্যবহারবিধি: /post শিরোনাম | মূল লেখা (অথবা Mini App অ্যাডমিন প্যানেলের Rich Post Composer ব্যবহার করুন)');
+          return { handled: true, command: cmd, role };
+        }
+        const [maybeTitle, ...rest] = postBody.split('|');
+        const html = buildRichPostHtml({
+          title: rest.length ? maybeTitle.trim() : '📢 ক্বালবে সালীম বার্তা',
+          body: rest.length ? rest.join('|').trim() : postBody,
+          footer: 'ক্বালবে সালীম · @QalbeSalimOfficialBot',
+        });
+        try {
+          await client.sendMessage(config.channelId, html, {
+            parse_mode: 'HTML',
+            reply_markup: { inline_keyboard: [[{ text: '🕌 Mini App খুলুন', web_app: { url: config.webAppUrl }, style: 'success' }]] },
+          });
+          audit.record({ actorId: fromId, actorRole: role, action: 'publish_channel', source: 'bot_command', outcome: 'ALLOWED', target: config.channelId });
+          await client.sendMessage(chatId, `✅ পোস্টটি সরাসরি ${config.channelId} চ্যানেলে প্রকাশিত হয়েছে!`);
+        } catch (err) {
+          audit.record({ actorId: fromId, actorRole: role, action: 'publish_channel', source: 'bot_command', outcome: 'DENIED', details: err.message });
+          await client.sendMessage(chatId, `⚠️ চ্যানেলে পোস্ট করা যায়নি। নিশ্চিত করুন @QalbeSalimOfficialBot চ্যানেল (${config.channelId})-এ Admin হিসেবে যুক্ত আছে (Post Messages অনুমতিসহ)।`);
+        }
+        return { handled: true, command: cmd, role };
+      }
+
       await client.sendMessage(chatId, 'কমান্ড দেখতে /help লিখুন অথবা নিচের রঙিন বাটনে চাপুন।', {
         reply_markup: mainKeyboard(config.webAppUrl),
       });
@@ -528,7 +617,7 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
         }
         await client.answerCallbackQuery(cb.id);
         const payload = buildDailyPayload(kind, idx);
-        await sendRich(chatId, payload.text, mainKeyboard(config.webAppUrl, payload.extraRow));
+        await sendRich(chatId, payload.text, mainKeyboard(config.webAppUrl, payload.extraRow), payload.html ? 'HTML' : '');
         return { handled: true, callback: data, role };
       }
 
@@ -595,6 +684,45 @@ export function createBotDispatcher({ config, store, audit, state, client }) {
           return { handled: true, callback: data, role };
         }
       }
+
+
+        if (act === 'drafts') {
+          if (!hasPermission(role, PERMISSIONS.VIEW_ADMIN_PANEL)) {
+            await client.answerCallbackQuery(cb.id, 'অননুমোদিত!', true);
+            return { handled: true, callback: data, role, denied: true };
+          }
+          const list = (state.drafts || []).filter((d) => d.status === 'pending').slice(-8);
+          await client.answerCallbackQuery(cb.id);
+          await client.sendMessage(
+            chatId,
+            list.length
+              ? '📝 পেন্ডিং ড্রাফট:\n' + list.map((d) => `• ${d.id} (${d.authorRole}): ${(d.title || d.body).slice(0, 60)}`).join('\n')
+              : 'কোনো পেন্ডিং ড্রাফট নেই।',
+          );
+          return { handled: true, callback: data, role };
+        }
+        if (act === 'publish_reminder') {
+          if (!hasPermission(role, PERMISSIONS.PUBLISH_CHANNEL)) {
+            audit.record({ actorId: fromId, actorRole: role, action: 'publish_reminder', source: 'bot_callback', outcome: 'DENIED' });
+            await client.answerCallbackQuery(cb.id, 'শুধুমাত্র Owner পোস্ট করতে পারবেন!', true);
+            return { handled: true, callback: data, role, denied: true };
+          }
+          const r = DAILY_REMINDERS[dayIndex(DAILY_REMINDERS.length)];
+          const html = buildRichPostHtml({ title: r.title, subtitle: r.slot, headers: r.headers, rows: r.rows, quote: r.quote, footer: r.footer });
+          try {
+            await client.sendMessage(config.channelId, html, {
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [[{ text: '🕌 Qalbe Salim খুলুন', web_app: { url: config.webAppUrl }, style: 'success' }]] },
+            });
+            audit.record({ actorId: fromId, actorRole: role, action: 'publish_reminder', source: 'bot_callback', outcome: 'ALLOWED', target: config.channelId });
+            await client.answerCallbackQuery(cb.id, 'চ্যানেলে পোস্ট হয়েছে!');
+            await client.sendMessage(chatId, `✅ আজকের রিমাইন্ডার টেবিল ${config.channelId}-এ প্রকাশিত হয়েছে!`);
+          } catch {
+            audit.record({ actorId: fromId, actorRole: role, action: 'publish_reminder', source: 'bot_callback', outcome: 'DENIED' });
+            await client.answerCallbackQuery(cb.id, 'বটকে চ্যানেলে Admin করুন!', true);
+          }
+          return { handled: true, callback: data, role };
+        }
 
       await client.answerCallbackQuery(cb.id);
       return { handled: false, callback: data, role };

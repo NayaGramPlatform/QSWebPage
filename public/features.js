@@ -26,6 +26,7 @@ const FEATURE_TILES = [
   { id: 'khutbah', icon: '🎙️', title: 'আখিরাত খুতবা', sub: '৮টি হৃদয়স্পর্শী বয়ান', color: 'violet' },
   { id: 'akhirah', icon: '✨', title: 'আখিরাত ও বিশ্বকোষ', sub: 'সফর, জান্নাত ও মুনাজাত', color: 'blue' },
   { id: 'quiz', icon: '🎯', title: 'ইসলামী কুইজ', sub: '১২৫টি যাচাইকৃত প্রশ্ন', color: 'cyan' },
+  { id: 'tables', icon: '📋', title: 'ইসলামী টেবিল', sub: 'নামাজ, রমজান, যাকাত ও রিমাইন্ডার', color: 'blue' },
   { id: 'diary', icon: '📝', title: 'ব্যক্তিগত দোয়া ডায়েরি', sub: 'শুধু আপনার ডিভাইসে', color: 'emerald' },
 ];
 
@@ -187,6 +188,7 @@ export function renderFeaturesHub(ctx) {
   else if (active === 'shirk') viewNodes = renderShirkBidah(ctx);
   else if (active === 'madhhab') viewNodes = renderMadhhab(ctx);
   else if (active === 'khutbah') viewNodes = renderKhutbah(ctx);
+  else if (active === 'tables') viewNodes = renderIslamicTables(ctx);
   else if (active === 'diary') viewNodes = renderDiary(ctx);
   else viewNodes = [el('section', { class: 'card' }, [el('p', { text: 'ফিচার লোড হচ্ছে...' })])];
 
@@ -592,4 +594,45 @@ function renderDiary({ el, rerender }) {
       ]),
     )),
   ];
+}
+
+
+function renderIslamicTables({ el, state }) {
+  const tables = state.data.islamicTables || [];
+  const reminders = state.data.dailyReminders || [];
+  const buildTable = (headers, rows) =>
+    el('div', { class: 'qs-table-wrap' }, [
+      el('table', { class: 'qs-table' }, [
+        el('thead', {}, [el('tr', {}, headers.map((h) => el('th', { text: h })))]),
+        el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) => el('td', { text: c }))))),
+      ]),
+    ]);
+
+  const nodes = [
+    el('section', { class: 'card' }, [
+      el('div', { class: 'card-header' }, [
+        el('h3', { class: 'card-title', text: 'ইসলামী টেবিল ও দৈনিক রিমাইন্ডার' }),
+        el('span', { class: 'badge-tag emerald', text: 'Rich Table View' }),
+      ]),
+      el('p', { class: 'item-desc', text: 'এক নজরে নামাজের রাকাত, গুরুত্বপূর্ণ হিজরি দিবস, যাকাত নিসাব, জ্ঞানভান্ডার পরিসংখ্যান ও দৈনিক আমলের টেবিল।' }),
+    ]),
+  ];
+
+  for (const t of tables) {
+    nodes.push(el('section', { class: 'card' }, [
+      el('h3', { class: 'card-title', text: t.title }),
+      t.subtitle ? el('p', { class: 'card-sub', text: t.subtitle }) : null,
+      buildTable(t.headers || [], t.rows || []),
+      t.quote ? el('div', { class: 'quote-box', text: t.quote }) : null,
+    ]));
+  }
+  for (const r of reminders) {
+    nodes.push(el('section', { class: 'card' }, [
+      el('span', { class: 'badge-tag', text: r.slot }),
+      el('h3', { class: 'card-title', style: 'margin-top:6px', text: r.title }),
+      buildTable(r.headers || [], r.rows || []),
+      r.quote ? el('div', { class: 'quote-box', text: r.quote }) : null,
+    ]));
+  }
+  return nodes;
 }

@@ -107,6 +107,7 @@ export function loadConfig(env = process.env) {
 
   return Object.freeze({
     botHandle: '@QalbeSalimOfficialBot',
+    channelId: typeof env.TELEGRAM_CHANNEL_ID === 'string' && env.TELEGRAM_CHANNEL_ID.trim() ? env.TELEGRAM_CHANNEL_ID.trim() : '@QalbeSalimOfficial',
     botToken,
     primaryOwnerId,
     secondaryOwnerId,

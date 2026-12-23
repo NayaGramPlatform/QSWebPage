@@ -26,6 +26,7 @@ import {
 } from './rbac.js';
 import { verifyTelegramInitData, verifyWebhookSecret } from './telegramAuth.js';
 import { PUBLIC_BOT_COMMANDS, TelegramClient } from './telegramClient.js';
+import { DAILY_REMINDERS, ISLAMIC_TABLES, buildRichPostHtml } from './postFormatter.js';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -119,10 +120,14 @@ export function createQalbeServer(options = {}) {
   const audit = options.audit ?? new AuditLogger(config.runtimeDir, config.botToken);
   const client = options.client ?? new TelegramClient(config.botToken);
   const flagsPath = path.resolve(config.runtimeDir, 'correction_flags.jsonl');
+  const draftsPath = path.resolve(config.runtimeDir, 'post_drafts.json');
+  const loadDrafts = () => { try { return fs.existsSync(draftsPath) ? JSON.parse(fs.readFileSync(draftsPath, 'utf8')) : []; } catch { return []; } };
+  const saveDrafts = (arr) => { try { fs.mkdirSync(path.resolve(config.runtimeDir), { recursive: true }); fs.writeFileSync(draftsPath, JSON.stringify(arr.slice(-100)), { encoding: 'utf8', mode: 0o600 }); } catch {} };
   const state = options.state ?? {
     startedAt: new Date().toISOString(),
     maintenanceMode: false,
     flags: loadExistingFlags(flagsPath),
+    drafts: loadDrafts(),
     webhookRegistered: false,
     lastBotSyncAt: null,
   };
@@ -177,6 +182,11 @@ export function createQalbeServer(options = {}) {
 
       if (req.method === 'GET' && pathname === '/api/public/manifest') {
         sendJson(res, 200, store.getManifest(), reqOrigin, config.allowedOrigins);
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/public/tables') {
+        sendJson(res, 200, { ok: true, tables: ISLAMIC_TABLES, reminders: DAILY_REMINDERS }, reqOrigin, config.allowedOrigins);
         return;
       }
 
@@ -268,6 +278,8 @@ export function createQalbeServer(options = {}) {
             maintenanceMode: state.maintenanceMode,
             counts: store.getManifest().counts,
             flagsCount: state.flags.length,
+            draftsCount: (state.drafts || []).filter((d) => d.status === 'pending').length,
+            channelTarget: config.channelId,
             recentFlags: state.flags.slice(-20).reverse(),
             ...(isOwnerRole(auth.role)
               ? {
@@ -359,6 +371,101 @@ export function createQalbeServer(options = {}) {
             target: `${section}:${itemId}`,
           });
           sendJson(res, 201, { ok: true, flag }, reqOrigin, config.allowedOrigins);
+          return;
+        }
+
+
+        if (req.method === 'GET' && pathname === '/api/admin/drafts') {
+          if (!hasPermission(auth.role, PERMISSIONS.VIEW_ADMIN_PANEL)) {
+            audit.record({ actorId: auth.user.id, actorRole: auth.role, action: 'view_drafts', source: 'mini_app_api', outcome: 'DENIED' });
+            sendJson(res, 403, { ok: false, error: 'FORBIDDEN' }, reqOrigin, config.allowedOrigins);
+            return;
+          }
+          sendJson(res, 200, { ok: true, drafts: [...(state.drafts || [])].reverse().slice(0, 50) }, reqOrigin, config.allowedOrigins);
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/admin/drafts') {
+          if (!hasPermission(auth.role, PERMISSIONS.SUBMIT_DRAFT)) {
+            audit.record({ actorId: auth.user.id, actorRole: auth.role, action: 'submit_draft', source: 'mini_app_api', outcome: 'DENIED' });
+            sendJson(res, 403, { ok: false, error: 'FORBIDDEN' }, reqOrigin, config.allowedOrigins);
+            return;
+          }
+          const title = redactSecrets(String(body?.title || '').trim().slice(0, 140), config.botToken);
+          const textBody = redactSecrets(String(body?.body || '').trim().slice(0, 2600), config.botToken);
+          const quote = redactSecrets(String(body?.quote || '').trim().slice(0, 700), config.botToken);
+          const headers = Array.isArray(body?.headers) ? body.headers.slice(0, 4).map((h) => String(h || '').trim().slice(0, 30)) : [];
+          const rows = Array.isArray(body?.rows) ? body.rows.slice(0, 15).map((r) => Array.isArray(r) ? r.slice(0, 4).map((c) => String(c || '').trim().slice(0, 36)) : []) : [];
+          if (!title && !textBody && !rows.length) {
+            sendJson(res, 400, { ok: false, error: 'CONTENT_REQUIRED' }, reqOrigin, config.allowedOrigins);
+            return;
+          }
+          const draft = {
+            id: `drf_${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            authorRole: auth.role,
+            title,
+            body: textBody,
+            quote,
+            headers,
+            rows,
+            status: 'pending',
+          };
+          state.drafts = Array.isArray(state.drafts) ? state.drafts : [];
+          state.drafts.push(draft);
+          saveDrafts(state.drafts);
+          audit.record({ actorId: auth.user.id, actorRole: auth.role, action: 'submit_draft', source: 'mini_app_api', outcome: 'ALLOWED', target: draft.id });
+          sendJson(res, 201, { ok: true, draft }, reqOrigin, config.allowedOrigins);
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/admin/publish') {
+          if (!hasPermission(auth.role, PERMISSIONS.PUBLISH_CHANNEL)) {
+            audit.record({ actorId: auth.user.id, actorRole: auth.role, action: 'publish_channel', source: 'mini_app_api', outcome: 'DENIED' });
+            sendJson(res, 403, { ok: false, error: 'OWNER_ONLY' }, reqOrigin, config.allowedOrigins);
+            return;
+          }
+          const title = redactSecrets(String(body?.title || '').trim().slice(0, 140), config.botToken);
+          const subtitle = redactSecrets(String(body?.subtitle || '').trim().slice(0, 140), config.botToken);
+          const textBody = redactSecrets(String(body?.body || '').trim().slice(0, 2600), config.botToken);
+          const quote = redactSecrets(String(body?.quote || '').trim().slice(0, 700), config.botToken);
+          const headers = Array.isArray(body?.headers) ? body.headers.slice(0, 4).map((h) => String(h || '').trim().slice(0, 30)) : [];
+          const rows = Array.isArray(body?.rows) ? body.rows.slice(0, 15).map((r) => Array.isArray(r) ? r.slice(0, 4).map((c) => String(c || '').trim().slice(0, 36)) : []) : [];
+          const footer = 'ক্বালবে সালীম · @QalbeSalimOfficialBot';
+          if (!title && !textBody && !rows.length) {
+            sendJson(res, 400, { ok: false, error: 'CONTENT_REQUIRED' }, reqOrigin, config.allowedOrigins);
+            return;
+          }
+          const html = buildRichPostHtml({ title, subtitle, headers, rows, body: textBody, quote, footer });
+          const previewOnly = Boolean(body?.previewOnly);
+          const targetChat = previewOnly ? auth.user.id : config.channelId;
+          try {
+            await client.sendMessage(targetChat, html, {
+              parse_mode: 'HTML',
+              reply_markup: { inline_keyboard: [[{ text: '🕌 Qalbe Salim খুলুন', web_app: { url: config.webAppUrl }, style: 'success' }]] },
+            });
+            if (body?.draftId && !previewOnly) {
+              const target = (state.drafts || []).find((d) => d.id === body.draftId);
+              if (target) {
+                target.status = 'published';
+                target.publishedAt = new Date().toISOString();
+                saveDrafts(state.drafts);
+              }
+            }
+            audit.record({
+              actorId: auth.user.id,
+              actorRole: auth.role,
+              action: previewOnly ? 'preview_post' : 'publish_channel',
+              source: 'mini_app_api',
+              outcome: 'ALLOWED',
+              target: String(targetChat),
+            });
+            sendJson(res, 200, { ok: true, previewOnly, target: previewOnly ? 'owner_preview' : config.channelId }, reqOrigin, config.allowedOrigins);
+          } catch (err) {
+            const msg = redactSecrets(err?.message || 'PUBLISH_FAILED', config.botToken);
+            audit.record({ actorId: auth.user.id, actorRole: auth.role, action: 'publish_channel', source: 'mini_app_api', outcome: 'DENIED', details: msg });
+            sendJson(res, 502, { ok: false, error: 'TELEGRAM_PUBLISH_FAILED', details: msg }, reqOrigin, config.allowedOrigins);
+          }
           return;
         }
 

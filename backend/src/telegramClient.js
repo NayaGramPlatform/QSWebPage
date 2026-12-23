@@ -118,6 +118,8 @@ export const PUBLIC_BOT_COMMANDS = Object.freeze([
   { command: 'story', description: 'বিস্তারিত ইসলামিক গল্প ও জীবনী' },
   { command: 'article', description: 'দীর্ঘ জ্ঞানভান্ডার প্রবন্ধ পাঠ' },
   { command: 'akhirah', description: 'আখিরাত খুতবা ও আত্মশুদ্ধির স্মরণ' },
+  { command: 'table', description: 'ইসলামী টেবিল (নামাজ, রমজান, যাকাত)' },
+  { command: 'reminder', description: 'আজকের আমল ও রিমাইন্ডার পোস্ট' },
   { command: 'policies', description: 'প্লাটফর্ম নীতিমালা ও গোপনীয়তা' },
   { command: 'help', description: 'সকল কমান্ড ও ব্যবহারবিধি' },
 ]);
