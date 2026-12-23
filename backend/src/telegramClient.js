@@ -53,7 +53,7 @@ export class TelegramClient {
   sendMessage(chatId, text, extra = {}) {
     return this.call('sendMessage', {
       chat_id: chatId,
-      text: String(text || '').slice(0, 4000),
+      text: String(text || '').slice(0, 4050),
       disable_web_page_preview: true,
       ...extra,
     });
@@ -115,8 +115,9 @@ export const PUBLIC_BOT_COMMANDS = Object.freeze([
   { command: 'hadith', description: 'বিশুদ্ধ হাদিস ও সূত্র' },
   { command: 'dua', description: 'প্রয়োজনীয় দোয়া ও মুনাজাত' },
   { command: 'asma', description: 'আল্লাহর সুন্দর নাম (আসমাউল হুসনা)' },
-  { command: 'story', description: 'ইসলামিক গল্প ও জীবনী' },
-  { command: 'akhirah', description: 'আখিরাত ও আত্মশুদ্ধির স্মরণ' },
+  { command: 'story', description: 'বিস্তারিত ইসলামিক গল্প ও জীবনী' },
+  { command: 'article', description: 'দীর্ঘ জ্ঞানভান্ডার প্রবন্ধ পাঠ' },
+  { command: 'akhirah', description: 'আখিরাত খুতবা ও আত্মশুদ্ধির স্মরণ' },
   { command: 'policies', description: 'প্লাটফর্ম নীতিমালা ও গোপনীয়তা' },
   { command: 'help', description: 'সকল কমান্ড ও ব্যবহারবিধি' },
 ]);
