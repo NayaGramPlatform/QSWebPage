@@ -13,6 +13,6 @@
     "bot:poll": "node backend/src/botRunner.js --poll",
     "bot:sync": "node backend/src/botRunner.js --sync",
     "test": "node --test backend/test/*.test.js",
-    "check": "node --check backend/src/server.js && node --check backend/src/config.js && node --check backend/src/rbac.js && node --check backend/src/telegramAuth.js && node --check backend/src/auditLog.js && node --check backend/src/contentStore.js && node --check backend/src/telegramClient.js && node --check backend/src/botHandlers.js && node --check backend/src/botRunner.js && node --check public/app.js"
+    "check": "node --check backend/src/server.js && node --check backend/src/config.js && node --check backend/src/rbac.js && node --check backend/src/telegramAuth.js && node --check backend/src/auditLog.js && node --check backend/src/contentStore.js && node --check backend/src/telegramClient.js && node --check backend/src/botHandlers.js && node --check backend/src/botRunner.js && node --check public/app.js && node --check public/config.js && node --check public/features.js"
   }
 }

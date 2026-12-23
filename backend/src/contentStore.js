@@ -15,6 +15,14 @@ export const ALLOWED_COLLECTIONS = Object.freeze([
   'munajat',
   'quiz',
   'sources',
+  'noorani_qaida',
+  'daily_sunnah',
+  'azan_library',
+  'baby_names',
+  'family_sunnah',
+  'madhhab_guide',
+  'shirk_bidah',
+  'akhirat_khutbah',
 ]);
 
 export class ContentStore {

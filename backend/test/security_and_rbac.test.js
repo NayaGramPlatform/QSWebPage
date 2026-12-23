@@ -308,3 +308,54 @@ test('HTTP server protects Admin API, serves real corpus, and blocks path traver
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Railway config enforces single BOT_MODE, strict CORS allowlist & exposes all new Play Store datasets', async () => {
+  const autoHookCfg = loadConfig({
+    QALBE_SALIM_BOT_TOKEN: FAKE_TOKEN,
+    RAILWAY_PUBLIC_DOMAIN: 'qalbe-salim-prod.up.railway.app',
+    TELEGRAM_WEBHOOK_SECRET: FAKE_WEBHOOK_SECRET,
+    ALLOWED_ORIGINS: 'https://custom-miniapp.example,*',
+  });
+  assert.equal(autoHookCfg.botMode, 'webhook');
+  assert.equal(autoHookCfg.publicBaseUrl, 'https://qalbe-salim-prod.up.railway.app');
+  assert.equal(autoHookCfg.allowedOrigins.includes('*'), false);
+  assert.equal(autoHookCfg.allowedOrigins.includes('https://nayagramplatform.github.io'), true);
+  assert.equal(autoHookCfg.allowedOrigins.includes('https://custom-miniapp.example'), true);
+
+  const pollCfg = loadConfig({
+    QALBE_SALIM_BOT_TOKEN: FAKE_TOKEN,
+    BOT_MODE: 'polling',
+  });
+  assert.equal(pollCfg.botMode, 'polling');
+
+  const { config, tmpDir } = makeTempConfig();
+  const { server } = createQalbeServer({ config, client: createFakeTelegramClient() });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    // Allowed CORS origin echoed explicitly
+    const okCors = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://nayagramplatform.github.io' },
+    });
+    assert.equal(okCors.headers.get('access-control-allow-origin'), 'https://nayagramplatform.github.io');
+    const hj = await okCors.json();
+    assert.equal(typeof hj.uptimeSec, 'number');
+    assert.equal(hj.webhookSecretConfigured, true);
+
+    // Untrusted CORS origin NOT allowed
+    const badCors = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(badCors.headers.get('access-control-allow-origin'), null);
+
+    // All new Play Store datasets served cleanly
+    for (const col of ['noorani_qaida', 'daily_sunnah', 'azan_library', 'baby_names', 'family_sunnah', 'madhhab_guide', 'shirk_bidah', 'akhirat_khutbah']) {
+      const r = await fetch(`${baseUrl}/api/public/content/${col}`);
+      assert.equal(r.status, 200, `Missing collection ${col}`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

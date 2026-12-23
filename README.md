@@ -60,3 +60,23 @@ npm run bot:poll
 ```
 
 > **গুরুত্বপূর্ণ নোট**: GitHub Pages শুধুমাত্র স্থির Mini App (`public/`) হোস্ট করে। ২৪/৭ `/start` রিপ্লাই, Webhook এবং সার্ভার-সাইড Admin API সচল রাখতে Node.js Backend (`npm start` বা `npm run bot:poll`) একটি নিরাপদ হোস্টিং সার্ভারে চালিয়ে রাখতে হবে এবং Webhook ব্যবহারের ক্ষেত্রে `TELEGRAM_WEBHOOK_SECRET` সেট করতে হবে।
+
+## Railway 24/7 Deployment Guide (`BOT_MODE=webhook`)
+1. [Railway](https://railway.app)-তে লগইন করে **New Project → Deploy from GitHub repo** নির্বাচন করুন এবং `NayaGramPlatform/QSWebPage` যুক্ত করুন।
+2. রিপোর `railway.json` ও `Dockerfile` স্বয়ংক্রিয়ভাবে শনাক্ত হবে:
+   - **Builder**: `DOCKERFILE` (`node:20-alpine`, non-root `node` user)
+   - **Start Command**: `npm start`
+   - **Healthcheck Path**: `/api/health`
+   - **Restart Policy**: `ON_FAILURE` (max 10 retries)
+3. **Settings → Networking → Generate Domain** থেকে একটি HTTPS ডোমেইন (`https://<service>.up.railway.app`) তৈরি করুন।
+4. **Variables** ট্যাবে নিচের Environment Variables যোগ করুন (কোনো আসল মান কোডে রাখবেন না):
+   - `QALBE_SALIM_BOT_TOKEN`
+   - `QALBE_SALIM_OWNER_ID`
+   - `QALBE_SALIM_OWNER_ID_2`
+   - `QALBE_SALIM_SUPERVISOR_IDS`
+   - `TELEGRAM_WEBHOOK_SECRET` (এলোমেলো শক্তিশালী গোপন স্ট্রিং)
+   - `BOT_MODE=webhook` *(একসঙ্গে Webhook ও Polling কখনো চালাবেন না!)*
+   - `WEB_APP_URL=https://nayagramplatform.github.io/QSWebPage/`
+   - `ALLOWED_ORIGINS=https://nayagramplatform.github.io,https://web.telegram.org,https://telegram.org`
+5. *(ঐচ্ছিক স্থায়ী লগের জন্য)* Railway **Volume** মাউন্ট করে `RUNTIME_DIR=/app/data` সেট করুন, যাতে অডিট লগ ও সংশোধন ফ্ল্যাগ রিস্টার্টেও টিকে থাকে।
+6. ডিপ্লয় সম্পন্ন হলে `https://<service>.up.railway.app/api/health` খুলে `"ok": true` ও `"webhookRegistered": true` যাচাই করুন এবং GitHub Pages Mini App-এর **নীতিমালা → Railway Backend API সংযোগ** কার্ডে আপনার HTTPS ডোমেইন বসিয়ে সংযুক্ত করুন (অথবা `public/config.js`-এ `apiBaseUrl` সেট করে পুনরায় ডিপ্লয় করুন)।

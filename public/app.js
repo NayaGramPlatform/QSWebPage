@@ -5,6 +5,8 @@
  * - Enforces backend RBAC when connected to the Node.js API via Telegram initData HMAC-SHA256
  */
 
+import { renderFeaturesHub } from './features.js';
+
 const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 if (tg) {
   try {
@@ -75,6 +77,8 @@ const state = {
   quranSub: 'surahs',
   knowledgeSub: 'hadiths',
   storiesSub: 'stories',
+  hubFeature: 'menu',
+  apiStatusMsg: '',
   storyCategory: 'all',
   quizCat: 'all',
   quizIndex: 0,
@@ -625,6 +629,7 @@ function renderHome() {
     ]),
   ]);
 
+  const quickHubBtn = el('button', { class: 'btn btn-primary', style: 'width:100%', type: 'button', text: '✨ সকল Play Store ফিচার খুলুন (আজান, কিবলা, যাকাত, নূরানী, সুন্নাহ, নাম ও কুইজ)', onclick: () => { state.hubFeature = 'menu'; switchTab('hub'); } });
   const statDefs = [
     { num: counts.surahs, label: 'পূর্ণাঙ্গ সূরা', tab: 'quran', sub: 'surahs' },
     { num: counts.quranAyats, label: 'নির্বাচিত আয়াত', tab: 'quran', sub: 'ayats' },
@@ -671,7 +676,7 @@ function renderHome() {
     ]),
   ]);
 
-  return [hero, prayerCard, dailyCard, tasbihCard, statsCard, footer];
+  return [hero, prayerCard, quickHubBtn, dailyCard, tasbihCard, statsCard, footer];
 }
 
 function renderQuran() {
@@ -1080,7 +1085,38 @@ function renderPolicies() {
     ]),
   ]);
 
-  return [intro, list, links];
+  const apiInput = el('input', { class: 'field-input', type: 'url', value: getApiBaseUrl(), placeholder: 'https://<your-railway-service>.up.railway.app' });
+  const apiCard = el('section', { class: 'card' }, [
+    el('h3', { class: 'card-title', style: 'margin-bottom:6px', text: 'Railway Backend API সংযোগ' }),
+    el('p', { class: 'card-sub', style: 'margin-bottom:8px', text: 'GitHub Pages থেকে live Admin/RBAC ফিচার চালু করতে আপনার Railway HTTPS ডোমেইন বসিয়ে সংযোগ যাচাই করুন।' }),
+    apiInput,
+    el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [
+      el('button', {
+        class: 'btn btn-primary', type: 'button', text: 'সংরক্ষণ ও Health Check',
+        onclick: async () => {
+          const safe = sanitizeApiBase(apiInput.value);
+          if (!safe) { state.apiStatusMsg = 'শুধুমাত্র বৈধ https:// URL অনুমোদিত।'; renderCurrentTab(); return; }
+          localStorage.setItem('qs_api_base', safe);
+          state.apiStatusMsg = 'পরীক্ষা চলছে...'; renderCurrentTab();
+          try {
+            const r = await fetch(safe + '/api/health');
+            const j = await r.json();
+            state.apiStatusMsg = r.ok && j.ok ? 'সংযুক্ত! Bot Mode: ' + (j.botMode || 'unknown') : 'Health Check ব্যর্থ (HTTP ' + r.status + ')';
+            if (r.ok && j.ok) await verifySessionWithBackend();
+          } catch {
+            state.apiStatusMsg = 'Railway সার্ভারে সংযোগ করা যায়নি (URL ও CORS যাচাই করুন)।';
+          }
+          renderCurrentTab();
+        },
+      }),
+      el('button', {
+        class: 'btn btn-soft', type: 'button', text: 'রিসেট',
+        onclick: () => { localStorage.removeItem('qs_api_base'); state.apiStatusMsg = 'Same-origin মোডে রিসেট হয়েছে।'; renderCurrentTab(); },
+      }),
+    ]),
+    state.apiStatusMsg ? el('div', { class: 'quote-box', style: 'margin-top:8px', text: state.apiStatusMsg }) : null,
+  ]);
+  return [intro, apiCard, list, links];
 }
 
 function renderAdmin() {
@@ -1175,6 +1211,16 @@ function renderCurrentTab() {
   else if (state.tab === 'quran') nodes = renderQuran();
   else if (state.tab === 'knowledge') nodes = renderKnowledge();
   else if (state.tab === 'stories') nodes = renderStories();
+  else if (state.tab === 'hub') nodes = renderFeaturesHub({
+    el, state, getCity, calcPrayerTimes, formatHijriDate, safeHref, toBn, openReader,
+    rerender: renderCurrentTab,
+    openFeature: (id) => {
+      if (id === 'stories') { state.storiesSub = 'stories'; switchTab('stories'); }
+      else if (id === 'akhirah') { state.storiesSub = 'enc'; switchTab('stories'); }
+      else if (id === 'quiz') { state.storiesSub = 'quiz'; switchTab('stories'); }
+      else { state.hubFeature = id; renderCurrentTab(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    },
+  });
   else if (state.tab === 'policies') nodes = renderPolicies();
   else if (state.tab === 'admin') nodes = renderAdmin();
   main.replaceChildren(...nodes);
@@ -1193,6 +1239,38 @@ function switchTab(tab) {
 
 // ===== BACKEND RBAC API CALLS =====
 
+
+function sanitizeApiBase(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:') return '';
+    return u.origin;
+  } catch {
+    return '';
+  }
+}
+
+function getApiBaseUrl() {
+  const qs = new URLSearchParams(window.location.search);
+  const fromQuery = sanitizeApiBase(qs.get('api') || '');
+  if (fromQuery) {
+    try { localStorage.setItem('qs_api_base', fromQuery); } catch { /* noop */ }
+    return fromQuery;
+  }
+  const fromStorage = sanitizeApiBase(localStorage.getItem('qs_api_base') || '');
+  if (fromStorage) return fromStorage;
+  return sanitizeApiBase(window.QS_CONFIG?.apiBaseUrl || '');
+}
+
+function apiUrl(apiPath) {
+  const base = getApiBaseUrl();
+  const clean = apiPath.startsWith('/') ? apiPath : '/' + apiPath;
+  return base ? base + clean : '.' + clean;
+}
+
 function getInitDataHeader() {
   const raw = tg?.initData || '';
   return raw ? { 'X-Telegram-Init-Data': raw } : null;
@@ -1202,7 +1280,7 @@ async function verifySessionWithBackend() {
   const headers = getInitDataHeader();
   if (!headers) return; // Running outside Telegram WebApp or pure static mode
   try {
-    const res = await fetch('./api/auth/session', {
+    const res = await fetch(apiUrl('/api/auth/session'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({}),
@@ -1227,8 +1305,8 @@ async function refreshAdminData() {
   state.adminError = '';
   try {
     const [ovRes, audRes] = await Promise.all([
-      fetch('./api/admin/overview', { headers }),
-      fetch('./api/admin/audit?limit=25', { headers }),
+      fetch(apiUrl('/api/admin/overview'), { headers }),
+      fetch(apiUrl('/api/admin/audit?limit=25'), { headers }),
     ]);
     if (ovRes.ok) state.adminOverview = await ovRes.json();
     else state.adminError = 'অ্যাডমিন ওভারভিউ অনুমতি প্রত্যাখ্যাত হয়েছে।';
@@ -1246,7 +1324,7 @@ async function toggleMaintenance(enabled) {
   const headers = getInitDataHeader();
   if (!headers) return;
   try {
-    const res = await fetch('./api/admin/maintenance', {
+    const res = await fetch(apiUrl('/api/admin/maintenance'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ enabled }),
@@ -1272,7 +1350,7 @@ async function submitCorrectionFlag(section, itemId, note) {
     return;
   }
   try {
-    const res = await fetch('./api/admin/flags', {
+    const res = await fetch(apiUrl('/api/admin/flags'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ section: section.trim(), itemId: itemId.trim(), note: note.trim() }),
@@ -1303,6 +1381,14 @@ async function loadCorpus() {
     ['munajat', './data/munajat.json'],
     ['quiz', './data/quiz.json'],
     ['sources', './data/sources.json'],
+    ['nooraniQaida', './data/noorani_qaida.json'],
+    ['dailySunnah', './data/daily_sunnah.json'],
+    ['azanLibrary', './data/azan_library.json'],
+    ['babyNames', './data/baby_names.json'],
+    ['familySunnah', './data/family_sunnah.json'],
+    ['madhhabGuide', './data/madhhab_guide.json'],
+    ['shirkBidah', './data/shirk_bidah.json'],
+    ['akhiratKhutbah', './data/akhirat_khutbah.json'],
   ];
   const entries = await Promise.all(
     files.map(async ([k, url]) => {

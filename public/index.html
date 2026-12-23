@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0D47A1">
-  <meta name="description" content="ক্বালবে সালীম (Qalbe Salim) — অফিসিয়াল Telegram Mini App: কুরআন, সহীহ হাদিস, ইসলামী গল্প, আখিরাত, দোয়া, আসমাউল হুসনা, কুইজ ও নীতিমালা।">
+  <meta name="description" content="ক্বালবে সালীম (Qalbe Salim) — অফিসিয়াল Telegram Mini App: কুরআন, সহীহ হাদিস, আজান, কিবলা, যাকাত, নূরানী কায়েদা, সুন্নাহ, ইসলামী গল্প, আখিরাত, কুইজ ও নীতিমালা।">
   <title>ক্বালবে সালীম — Qalbe Salim</title>
   <link rel="icon" type="image/png" href="./assets/qalbe_salim_logo.png">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./config.js"></script>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <div class="bg-pattern" aria-hidden="true"></div>
 
   <div class="app-shell">
-    <!-- Top Header -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-logo-wrap">
@@ -36,10 +36,8 @@
       </div>
     </header>
 
-    <!-- Status Notice Banner (Maintenance or Verified Role) -->
     <div id="statusBanner" class="status-banner hidden" role="status"></div>
 
-    <!-- Main Content Viewport -->
     <main id="appMain" class="main-view" aria-live="polite">
       <div class="loading-card">
         <div class="spinner" aria-hidden="true"></div>
@@ -68,11 +66,11 @@
           </span>
           <span class="nav-label">হাদিস</span>
         </button>
-        <button class="nav-pill" data-tab="stories" type="button">
+        <button class="nav-pill" data-tab="hub" type="button">
           <span class="nav-icon nav-violet">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.53-9.33-8.6C.87 9.25 2.75 5 6.8 5c2.07 0 3.74 1.15 5.2 2.9C13.46 6.15 15.13 5 17.2 5c4.05 0 5.93 4.25 4.13 7.4C19 16.47 12 21 12 21Z"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3Zm10 0h8v8h-8V3ZM3 13h8v8H3v-8Zm10 0h8v8h-8v-8Z"/></svg>
           </span>
-          <span class="nav-label">গল্প</span>
+          <span class="nav-label">সব ফিচার</span>
         </button>
         <button class="nav-pill" data-tab="policies" type="button">
           <span class="nav-icon nav-indigo">
@@ -90,7 +88,7 @@
     </nav>
   </div>
 
-  <!-- Reader Modal (safe DOM rendering, no innerHTML with dynamic content) -->
+  <!-- Reader Modal -->
   <div id="readerModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -116,7 +114,7 @@
         </button>
       </div>
       <div class="modal-body">
-        <input id="searchInput" class="search-input" type="search" placeholder="সূরা, আয়াত, হাদিস, গল্প, দোয়া বা অর্থ খুঁজুন...">
+        <input id="searchInput" class="search-input" type="search" placeholder="সূরা, আয়াত, হাদিস, গল্প, নাম, দোয়া বা অর্থ খুঁজুন...">
         <div id="searchResults" class="stack-list"></div>
       </div>
     </div>

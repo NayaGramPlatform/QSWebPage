@@ -2,6 +2,7 @@
  * Minimal zero-dependency Telegram Bot API HTTPS client.
  * Never logs or exposes the bot token in errors or return values.
  */
+
 import { redactSecrets } from './config.js';
 
 export class TelegramClient {
@@ -27,7 +28,7 @@ export class TelegramClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(35000),
       });
     } catch (err) {
       throw new Error(`TELEGRAM_NETWORK_ERROR: ${redactSecrets(err?.message || err, this.botToken)}`);
@@ -80,8 +81,31 @@ export class TelegramClient {
     });
   }
 
+  setWebhook(webhookUrl, secretToken) {
+    return this.call('setWebhook', {
+      url: webhookUrl,
+      secret_token: secretToken,
+      allowed_updates: ['message', 'callback_query'],
+      drop_pending_updates: false,
+    });
+  }
+
+  deleteWebhook(dropPendingUpdates = false) {
+    return this.call('deleteWebhook', {
+      drop_pending_updates: Boolean(dropPendingUpdates),
+    });
+  }
+
+  getWebhookInfo() {
+    return this.call('getWebhookInfo');
+  }
+
   getUpdates(offset = 0, timeout = 25) {
-    return this.call('getUpdates', { offset, timeout, allowed_updates: ['message', 'callback_query'] });
+    return this.call('getUpdates', {
+      offset,
+      timeout,
+      allowed_updates: ['message', 'callback_query'],
+    });
   }
 }
 

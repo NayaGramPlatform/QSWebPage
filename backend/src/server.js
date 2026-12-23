@@ -1,13 +1,16 @@
 /**
- * Qalbe Salim Official Telegram Bot & Mini App HTTP Server.
+ * Qalbe Salim Official Telegram Bot & Mini App HTTP Server (Railway-ready).
  * - Serves static Mini App frontend from public/ with strict path confinement & security headers
  * - Verifies Telegram WebApp initData HMAC-SHA256 on EVERY privileged endpoint
  * - Enforces Primary Owner, Secondary Owner & Supervisor RBAC strictly server-side
+ * - Supports BOT_MODE=webhook | polling | off (never runs webhook + polling simultaneously)
  */
+
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { AuditLogger } from './auditLog.js';
 import { createBotDispatcher } from './botHandlers.js';
 import { loadConfig, redactSecrets } from './config.js';
@@ -22,7 +25,7 @@ import {
   roleDisplayName,
 } from './rbac.js';
 import { verifyTelegramInitData, verifyWebhookSecret } from './telegramAuth.js';
-import { TelegramClient } from './telegramClient.js';
+import { PUBLIC_BOT_COMMANDS, TelegramClient } from './telegramClient.js';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -40,11 +43,11 @@ const MIME_TYPES = {
 function setSecurityHeaders(res, isApi = false) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
   if (!isApi) {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org 'self'; base-uri 'self'; object-src 'none'",
+      "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; connect-src 'self' https:; frame-ancestors https://web.telegram.org https://*.telegram.org 'self'; base-uri 'self'; object-src 'none'",
     );
   }
 }
@@ -93,17 +96,36 @@ function readJsonBody(req, maxBytes = 65536) {
   });
 }
 
+function loadExistingFlags(flagsPath) {
+  if (!fs.existsSync(flagsPath)) return [];
+  try {
+    return fs.readFileSync(flagsPath, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(-200)
+      .map((line) => {
+        try { return JSON.parse(line); } catch { return null; }
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export function createQalbeServer(options = {}) {
   const config = options.config ?? loadConfig();
   const store = options.store ?? new ContentStore(config.dataDir);
   const audit = options.audit ?? new AuditLogger(config.runtimeDir, config.botToken);
   const client = options.client ?? new TelegramClient(config.botToken);
+  const flagsPath = path.resolve(config.runtimeDir, 'correction_flags.jsonl');
   const state = options.state ?? {
     startedAt: new Date().toISOString(),
     maintenanceMode: false,
-    flags: [],
+    flags: loadExistingFlags(flagsPath),
+    webhookRegistered: false,
+    lastBotSyncAt: null,
   };
-  const flagsPath = path.resolve(config.runtimeDir, 'correction_flags.jsonl');
   const botDispatcher = createBotDispatcher({ config, store, audit, state, client });
 
   function authenticateRequest(req, bodyObj = null) {
@@ -131,14 +153,19 @@ export function createQalbeServer(options = {}) {
     }
 
     try {
-      // ===== PUBLIC SAFE ROUTES =====
+      // ===== PUBLIC HEALTH & CORPUS ROUTES =====
       if (req.method === 'GET' && pathname === '/api/health') {
         sendJson(res, 200, {
           ok: true,
           service: 'qalbe-salim-telegram-backend',
           botHandle: config.botHandle,
-          maintenanceMode: state.maintenanceMode,
+          botMode: config.botMode,
           botConfigured: Boolean(config.botToken),
+          webhookSecretConfigured: Boolean(config.webhookSecret),
+          webhookRegistered: Boolean(state.webhookRegistered),
+          maintenanceMode: state.maintenanceMode,
+          uptimeSec: Math.round(process.uptime()),
+          lastBotSyncAt: state.lastBotSyncAt,
           rolesConfigured: {
             primaryOwner: Boolean(config.primaryOwnerId),
             secondaryOwner: Boolean(config.secondaryOwnerId),
@@ -180,7 +207,7 @@ export function createQalbeServer(options = {}) {
         return;
       }
 
-      // ===== TELEGRAM WEBHOOK =====
+      // ===== TELEGRAM WEBHOOK (FAIL-CLOSED SECRET TOKEN CHECK) =====
       if (req.method === 'POST' && pathname === '/api/telegram/webhook') {
         const providedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
         if (!verifyWebhookSecret(providedSecret, config.webhookSecret)) {
@@ -216,7 +243,7 @@ export function createQalbeServer(options = {}) {
         return;
       }
 
-      // ===== PROTECTED ADMIN ROUTES (BACKEND RBAC REQUIRED) =====
+      // ===== PROTECTED ADMIN ROUTES (STRICT BACKEND RBAC) =====
       if (pathname.startsWith('/api/admin/')) {
         const body = req.method === 'POST' ? await readJsonBody(req, 16384) : null;
         const auth = authenticateRequest(req, body);
@@ -248,6 +275,8 @@ export function createQalbeServer(options = {}) {
                     primaryOwnerConfigured: Boolean(config.primaryOwnerId),
                     secondaryOwnerConfigured: Boolean(config.secondaryOwnerId),
                     supervisorCount: config.supervisorIds.length,
+                    botMode: config.botMode,
+                    webhookRegistered: Boolean(state.webhookRegistered),
                   },
                 }
               : {}),
@@ -383,7 +412,6 @@ export function createQalbeServer(options = {}) {
           fs.createReadStream(resolved).pipe(res);
           return;
         }
-        // SPA fallback for client routes without file extensions
         if (!path.extname(safeRel)) {
           const indexPath = path.join(publicRoot, 'index.html');
           if (fs.existsSync(indexPath)) {
@@ -405,21 +433,104 @@ export function createQalbeServer(options = {}) {
       } else if (msg === 'INVALID_JSON') {
         sendJson(res, 400, { ok: false, error: 'INVALID_JSON' });
       } else {
+        process.stderr.write(`[HTTP_ERROR] ${new Date().toISOString()} ${req.method} ${pathname}: ${msg}\n`);
         sendJson(res, 500, { ok: false, error: 'INTERNAL_SERVER_ERROR' });
       }
     }
   });
 
-  return { server, config, store, audit, state, botDispatcher };
+  return { server, config, store, audit, state, botDispatcher, client };
+}
+
+async function bootstrapBotMode({ config, client, botDispatcher, state }) {
+  if (!config.botToken) {
+    process.stdout.write('[BOT] Token not configured; running HTTP API / static mode only.\n');
+    return () => {};
+  }
+  if (config.botMode === 'off') {
+    process.stdout.write('[BOT] BOT_MODE=off; skipping webhook/polling startup.\n');
+    return () => {};
+  }
+
+  if (config.autoSyncOnStart) {
+    try {
+      await client.setMyCommands([...PUBLIC_BOT_COMMANDS]);
+      if (config.webAppUrl) await client.setChatMenuButton(config.webAppUrl);
+      state.lastBotSyncAt = new Date().toISOString();
+      process.stdout.write(`[BOT] Synced ${PUBLIC_BOT_COMMANDS.length} commands & menu button.\n`);
+    } catch (err) {
+      process.stderr.write(`[BOT_SYNC_WARN] ${redactSecrets(err?.message || err, config.botToken)}\n`);
+    }
+  }
+
+  if (config.botMode === 'webhook') {
+    if (!config.publicBaseUrl || !config.webhookSecret) {
+      process.stderr.write('[BOT_WEBHOOK_WARN] BOT_MODE=webhook requires PUBLIC_BASE_URL (or RAILWAY_PUBLIC_DOMAIN) and TELEGRAM_WEBHOOK_SECRET.\n');
+      return () => {};
+    }
+    const webhookUrl = `${config.publicBaseUrl}/api/telegram/webhook`;
+    try {
+      await client.setWebhook(webhookUrl, config.webhookSecret);
+      state.webhookRegistered = true;
+      process.stdout.write(`[BOT] Webhook registered -> ${webhookUrl}\n`);
+    } catch (err) {
+      process.stderr.write(`[BOT_WEBHOOK_ERROR] ${redactSecrets(err?.message || err, config.botToken)}\n`);
+    }
+    return () => {};
+  }
+
+  // BOT_MODE === 'polling': clear any stale webhook first so Telegram never sends duplicate/conflicting updates
+  let polling = true;
+  (async () => {
+    try {
+      await client.deleteWebhook(false);
+      process.stdout.write('[BOT] Polling mode active (stale webhook cleared).\n');
+    } catch (err) {
+      process.stderr.write(`[BOT_POLL_WARN] Could not clear webhook: ${redactSecrets(err?.message || err, config.botToken)}\n`);
+    }
+    let offset = 0;
+    while (polling) {
+      try {
+        const updates = await client.getUpdates(offset, 25);
+        for (const u of updates) {
+          offset = Math.max(offset, (u.update_id || 0) + 1);
+          await botDispatcher.handleUpdate(u);
+        }
+      } catch (err) {
+        if (!polling) break;
+        process.stderr.write(`[BOT_POLL_ERROR] ${redactSecrets(err?.message || err, config.botToken)}\n`);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+  })();
+
+  return () => {
+    polling = false;
+  };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const { server, config } = createQalbeServer();
-  server.listen(config.port, () => {
-    // Intentionally log only non-sensitive operational status (never tokens or raw user IDs)
+  const ctx = createQalbeServer();
+  const { server, config } = ctx;
+  let stopBot = () => {};
+
+  server.listen(config.port, config.host, async () => {
     process.stdout.write(
-      `Qalbe Salim Telegram Backend ready on port ${config.port} (bot configured: ${Boolean(config.botToken)}, owners: ${Number(Boolean(config.primaryOwnerId)) + Number(Boolean(config.secondaryOwnerId))}, supervisors: ${config.supervisorIds.length})\n`,
+      `Qalbe Salim Backend listening on http://${config.host}:${config.port} (botMode=${config.botMode}, botConfigured=${Boolean(config.botToken)}, webhookSecret=${Boolean(config.webhookSecret)}, owners=${Number(Boolean(config.primaryOwnerId)) + Number(Boolean(config.secondaryOwnerId))}, supervisors=${config.supervisorIds.length})\n`,
     );
+    stopBot = await bootstrapBotMode(ctx);
   });
+
+  const gracefulShutdown = (signal) => {
+    process.stdout.write(`[SHUTDOWN] Received ${signal}, closing gracefully...\n`);
+    stopBot();
+    server.close(() => {
+      process.stdout.write('[SHUTDOWN] HTTP server closed cleanly.\n');
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 8000).unref();
+  };
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
