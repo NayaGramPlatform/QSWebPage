@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="bn" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0D47A1">
+  <meta name="description" content="ক্বালবে সালীম (Qalbe Salim) — অফিসিয়াল Telegram Mini App: কুরআন, সহীহ হাদিস, ইসলামী গল্প, আখিরাত, দোয়া, আসমাউল হুসনা, কুইজ ও নীতিমালা।">
+  <title>ক্বালবে সালীম — Qalbe Salim</title>
+  <link rel="icon" type="image/png" href="./assets/qalbe_salim_logo.png">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="bg-pattern" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo-wrap">
+          <img src="./assets/qalbe_salim_logo.png" alt="ক্বালবে সালীম লোগো" class="brand-logo">
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">ক্বালবে সালীম</h1>
+          <p class="brand-subtitle">জ্ঞান · ঈমান · প্রযুক্তি</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnSearchQuick" class="icon-btn" type="button" title="অনুসন্ধান" aria-label="অনুসন্ধান">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm0-2a9 9 0 1 0 5.6 16.05l4.67 4.67 1.42-1.42-4.67-4.67A9 9 0 0 0 11 2Z"/></svg>
+        </button>
+        <button id="btnTheme" class="icon-btn primary-chip" type="button" title="থিম পরিবর্তন" aria-label="থিম পরিবর্তন">
+          <svg id="iconTheme" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1Z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Status Notice Banner (Maintenance or Verified Role) -->
+    <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+    <!-- Main Content Viewport -->
+    <main id="appMain" class="main-view" aria-live="polite">
+      <div class="loading-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>ক্বালবে সালীম লোড হচ্ছে...</p>
+      </div>
+    </main>
+
+    <!-- Floating Pill Bottom Navigation (Telegram-inspired Colorful Geometric Bar) -->
+    <nav class="floating-nav-wrap" aria-label="প্রধান নেভিগেশন">
+      <div id="floatingNav" class="floating-nav">
+        <button class="nav-pill active" data-tab="home" type="button">
+          <span class="nav-icon nav-blue">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 10h2v10h6v-6h2v6h6V10h2L12 3Z"/></svg>
+          </span>
+          <span class="nav-label">হোম</span>
+        </button>
+        <button class="nav-pill" data-tab="quran" type="button">
+          <span class="nav-icon nav-cyan">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H6Zm1 3h10v2H7V5Zm0 4h10v2H7V9Zm0 4h7v2H7v-2Z"/></svg>
+          </span>
+          <span class="nav-label">কুরআন</span>
+        </button>
+        <button class="nav-pill" data-tab="knowledge" type="button">
+          <span class="nav-icon nav-emerald">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H4V4Zm16 0h-5a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h6V4Z"/></svg>
+          </span>
+          <span class="nav-label">হাদিস</span>
+        </button>
+        <button class="nav-pill" data-tab="stories" type="button">
+          <span class="nav-icon nav-violet">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.53-9.33-8.6C.87 9.25 2.75 5 6.8 5c2.07 0 3.74 1.15 5.2 2.9C13.46 6.15 15.13 5 17.2 5c4.05 0 5.93 4.25 4.13 7.4C19 16.47 12 21 12 21Z"/></svg>
+          </span>
+          <span class="nav-label">গল্প</span>
+        </button>
+        <button class="nav-pill" data-tab="policies" type="button">
+          <span class="nav-icon nav-indigo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5.25 3.4 10.15 8 11.5 4.6-1.35 8-6.25 8-11.5V5l-8-3Zm-1 14-4-4 1.4-1.4L11 13.2l5.6-5.6L18 9l-7 7Z"/></svg>
+          </span>
+          <span class="nav-label">নীতিমালা</span>
+        </button>
+        <button id="navAdminBtn" class="nav-pill hidden" data-tab="admin" type="button">
+          <span class="nav-icon nav-amber">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-2V6a5 5 0 0 0-5-5Zm-3 8V6a3 3 0 0 1 6 0v3H9Z"/></svg>
+          </span>
+          <span class="nav-label">অ্যাডমিন</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Reader Modal (safe DOM rendering, no innerHTML with dynamic content) -->
+  <div id="readerModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span id="readerBadge" class="badge-tag"></span>
+          <h2 id="readerTitle" class="modal-title"></h2>
+        </div>
+        <button id="btnCloseModal" class="icon-btn" type="button" aria-label="বন্ধ করুন">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.3 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3 1.42 1.42Z"/></svg>
+        </button>
+      </div>
+      <div id="readerBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Search Modal -->
+  <div id="searchModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="অনুসন্ধান">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title">সমগ্র ভান্ডারে অনুসন্ধান</h2>
+        <button id="btnCloseSearch" class="icon-btn" type="button" aria-label="বন্ধ করুন">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.71 12 12l6.3 6.29-1.41 1.42L10.59 13.4 4.29 19.71 2.88 18.3 9.17 12 2.88 5.71 4.29 4.29l6.3 6.3 6.29-6.3 1.42 1.42Z"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input id="searchInput" class="search-input" type="search" placeholder="সূরা, আয়াত, হাদিস, গল্প, দোয়া বা অর্থ খুঁজুন...">
+        <div id="searchResults" class="stack-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

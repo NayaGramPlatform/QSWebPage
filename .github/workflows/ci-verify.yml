@@ -1,0 +1,52 @@
+name: CI Verify & Security Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax check all backend and frontend scripts
+        run: npm run check
+
+      - name: Validate exported JSON datasets
+        run: |
+          node -e "
+            const fs = require('fs');
+            const m = JSON.parse(fs.readFileSync('public/data/manifest.json', 'utf8'));
+            if (!m.counts || m.counts.surahs < 18 || m.counts.hadiths < 61) process.exit(1);
+            for (const f of fs.readdirSync('public/data').filter(x => x.endsWith('.json'))) {
+              JSON.parse(fs.readFileSync('public/data/' + f, 'utf8'));
+            }
+            console.log('Validated corpus counts hash:', m.countsHash);
+          "
+
+      - name: Run automated RBAC, HMAC, webhook & API tests
+        run: npm test
+
+      - name: Scan repository for accidental secret leaks
+        run: |
+          if grep -rnE '[0-9]{6,15}:[A-Za-z0-9_-]{30,}' public/ backend/src/ .github/ README.md SECURITY.md; then
+            echo "Potential Telegram token pattern detected in tracked files!"
+            exit 1
+          fi
+          if grep -rnE 'innerHTML\s*=' public/app.js; then
+            echo "Unsafe innerHTML usage detected in public/app.js!"
+            exit 1
+          fi
+          echo "Static secret & XSS safety scan passed."

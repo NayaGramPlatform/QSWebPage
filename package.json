@@ -1,0 +1,18 @@
+{
+  "name": "qalbe-salim-telegram-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Official Telegram Bot (@QalbeSalimOfficialBot), Mini App & RBAC backend for Qalbe Salim",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node backend/src/server.js",
+    "bot:poll": "node backend/src/botRunner.js --poll",
+    "bot:sync": "node backend/src/botRunner.js --sync",
+    "test": "node --test backend/test/*.test.js",
+    "check": "node --check backend/src/server.js && node --check backend/src/config.js && node --check backend/src/rbac.js && node --check backend/src/telegramAuth.js && node --check backend/src/auditLog.js && node --check backend/src/contentStore.js && node --check backend/src/telegramClient.js && node --check backend/src/botHandlers.js && node --check backend/src/botRunner.js && node --check public/app.js"
+  }
+}

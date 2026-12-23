@@ -1,0 +1,28 @@
+name: Verify & Sync Telegram Bot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify Bot Token & Sync Commands + Mini App Menu Button
+        env:
+          QALBE_SALIM_BOT_TOKEN: ${{ secrets.QALBE_SALIM_BOT_TOKEN }}
+          QALBE_SALIM_OWNER_ID: ${{ secrets.QALBE_SALIM_OWNER_ID }}
+          QALBE_SALIM_OWNER_ID_2: ${{ secrets.QALBE_SALIM_OWNER_ID_2 }}
+          QALBE_SALIM_SUPERVISOR_IDS: ${{ secrets.QALBE_SALIM_SUPERVISOR_IDS }}
+          WEB_APP_URL: https://nayagramplatform.github.io/QSWebPage/
+        run: npm run bot:sync
